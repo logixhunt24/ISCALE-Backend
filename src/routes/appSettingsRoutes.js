@@ -4,6 +4,7 @@ const router = express.Router();
 
 const {
   addSetting,
+  saveSettings,
   updateSetting,
   getAllSettings,
   getGeneralSettings,
@@ -22,6 +23,8 @@ const { authMiddleware } = require("../middlewares/authMiddleware");
 const { adminMiddleware } = require("../middlewares/adminMiddleware");
 
 router.post("/add", authMiddleware, adminMiddleware, settingUpload, addSetting);
+
+router.put("/bulk", authMiddleware, adminMiddleware, saveSettings);
 
 router.put(
   "/update/:id",

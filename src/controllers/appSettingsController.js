@@ -144,6 +144,40 @@ const updateSetting = async (req, res) => {
   }
 };
 
+// Saves several text settings at once: { settings: { "Application Name": "..." } }.
+// Each is one row (m_app_key / m_app_value); missing rows are created.
+const saveSettings = async (req, res) => {
+  try {
+    const input = req.body?.settings;
+    const entries = input && typeof input === "object" && !Array.isArray(input) ? Object.entries(input) : [];
+
+    if (!entries.length || entries.some(([key, value]) => !key.trim() || typeof value !== "string")) {
+      return res.status(400).json({
+        status: false,
+        message: "settings must be an object of name -> text value",
+      });
+    }
+
+    await ApplicationSetting.bulkWrite(
+      entries.map(([key, value]) => ({
+        updateOne: {
+          filter: { m_app_key: key.trim() },
+          update: { $set: { m_app_value: value.trim() } },
+          upsert: true,
+        },
+      })),
+    );
+
+    return res.status(200).json({
+      status: true,
+      message: "Settings saved",
+      saved: entries.length,
+    });
+  } catch (error) {
+    return res.status(500).json({ status: false, message: error.message });
+  }
+};
+
 const getAllSettings = async (req, res) => {
   try {
     const settings = await ApplicationSetting.find();
@@ -387,6 +421,7 @@ const getVisualSettings = async (req, res) => {
 };
 
 module.exports = {
+  saveSettings,
   addSetting,
   updateSetting,
   getAllSettings,
