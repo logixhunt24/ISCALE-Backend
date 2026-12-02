@@ -3,16 +3,19 @@ const templates = require("./emailTemplates");
 const ApplicationSetting = require("../models/application_settings");
 const Candidate = require("../models/candidates");
 const Course = require("../models/course");
-const { signedInvoiceUrl } = require("./invoiceLinks");
 const { certificateUrlFor } = require("./certificateLinks");
 
 const SITE_URL = () => (process.env.SITE_URL || "https://www.theiscale.com").replace(/\/$/, "");
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+// "A | B" or "A || B" in a setting means several values: show them as "A, B"
+const joinParts = (v) => String(v || "").split(/\s*\|+\s*/).map((p) => p.trim()).filter(Boolean).join(", ");
+
+// From the Application Setting page (Application Name, Email, Mobile)
 const getBrand = async () => {
-  const rows = await ApplicationSetting.find({ m_app_key: { $in: ["app_name", "app_email", "app_mobile"] } }).lean();
+  const rows = await ApplicationSetting.find({ m_app_key: { $in: ["Application Name", "Email", "Mobile"] } }).lean();
   const map = Object.fromEntries(rows.map((r) => [r.m_app_key, r.m_app_value]));
-  return { name: map.app_name || "The iScale", email: map.app_email || "", phone: map.app_mobile || "" };
+  return { name: map["Application Name"] || "The iScale", email: joinParts(map.Email), phone: joinParts(map.Mobile) };
 };
 
 const idOf = (v) => (v && v._id ? v._id : v);
@@ -53,7 +56,6 @@ const sendPurchaseConfirmation = async (enrollment) => {
         ? `Until ${new Date(enrollment.expiry_date).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })}`
         : "Lifetime",
     courseUrl: `${SITE_URL()}/enrolled-course-details/${idOf(enrollment.course_id)}`,
-    invoiceUrl: signedInvoiceUrl(enrollment._id),
   });
   return trySend({ to: student.c_email, ...mail });
 };
