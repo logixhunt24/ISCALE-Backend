@@ -1,4 +1,7 @@
 const ApplicationSetting = require("../models/application_settings");
+const Enrollment = require("../models/course_enrollment");
+const Candidate = require("../models/candidates");
+const Course = require("../models/course");
 const fs = require("fs");
 const mongoose = require("mongoose");
 const { deleteFromCloudinary } = require("../utils/cloudinaryHelper");
@@ -420,7 +423,49 @@ const getVisualSettings = async (req, res) => {
   }
 };
 
+// Public. Timings (seconds) set under Application Setting > Enrollment Popup, plus a random sample of
+// real enrollments (first name only) for the website's bottom-left "X enrolled in Y" popup.
+const POPUP_DEFAULTS = { "Popup Enabled": "Enable", "Popup First Delay": "4", "Popup Visible Time": "5", "Popup Gap Time": "3.5" };
+
+const getEnrollmentPopup = async (req, res) => {
+  try {
+    const rows = await ApplicationSetting.find({ m_app_key: { $in: Object.keys(POPUP_DEFAULTS) } }).lean();
+    const cfg = { ...POPUP_DEFAULTS, ...Object.fromEntries(rows.filter((r) => r.m_app_value).map((r) => [r.m_app_key, r.m_app_value])) };
+    const sec = (key) => Math.max(1, Number(cfg[key]) || Number(POPUP_DEFAULTS[key]));
+
+    const enrollments = await Enrollment.aggregate([{ $match: { status: 1 } }, { $sample: { size: 25 } }]);
+    const [students, courses] = await Promise.all([
+      Candidate.find({ _id: { $in: enrollments.map((e) => e.user_id) } }).select("c_first_name c_current_city_name").lean(),
+      Course.find({ _id: { $in: enrollments.map((e) => e.course_id) } }).select("m_course_title").lean(),
+    ]);
+    const studentMap = new Map(students.map((s) => [String(s._id), s]));
+    const courseMap = new Map(courses.map((c) => [String(c._id), c.m_course_title]));
+
+    const items = enrollments
+      .map((e) => ({
+        name: String(studentMap.get(String(e.user_id))?.c_first_name || "").trim(),
+        city: String(studentMap.get(String(e.user_id))?.c_current_city_name || "").trim(),
+        course: courseMap.get(String(e.course_id)),
+      }))
+      .filter((i) => i.name && i.course);
+
+    return res.json({
+      status: true,
+      data: {
+        enabled: cfg["Popup Enabled"] !== "Disable",
+        firstDelay: sec("Popup First Delay"),
+        visible: sec("Popup Visible Time"),
+        gap: sec("Popup Gap Time"),
+        items,
+      },
+    });
+  } catch (error) {
+    return res.status(500).json({ status: false, message: error.message });
+  }
+};
+
 module.exports = {
+  getEnrollmentPopup,
   saveSettings,
   addSetting,
   updateSetting,

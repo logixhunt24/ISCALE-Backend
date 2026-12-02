@@ -86,6 +86,7 @@ router.use("/news", newsRoutes);
 router.use("/enroll-course", courseEnrollmentRoutes);
 router.use("/topics", topicsRoutes);
 router.use("/lecture-progress", lectureProgressRoutes);
+router.get("/enrollment-popup", require("../controllers/appSettingsController").getEnrollmentPopup);
 router.use("/enrolled-courses", enrolledCoursesRoutes);
 router.use("/course-reviews", require("./courseReviewUserRoutes"));
 router.use("/enrolled-events", enrolledEventsRoutes);
