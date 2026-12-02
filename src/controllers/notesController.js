@@ -706,6 +706,14 @@ const deleteNotes = async (req, res) => {
   }
 };
 
+// Stored files are either cloud URLs or local paths under src/uploads (Windows or POSIX separators)
+const publicFileUrl = (req, file) => {
+  if (!file) return null;
+  if (/^https?:\/\//i.test(file)) return file;
+  const rel = String(file).replace(/\\/g, "/").replace(/^src\//, "").replace(/^\/+/, "");
+  return `${req.headers["x-forwarded-proto"] || req.protocol}://${req.get("host")}/${rel}`;
+};
+
 const getAllUserNotes = async (req, res) => {
   try {
     const page = parseInt(req.query.page) || 1;
@@ -773,7 +781,7 @@ const getAllUserNotes = async (req, res) => {
       })
 
       .select(
-        "_id notes_name notes_image subjects notes_category_id notes_subcategory_id",
+        "_id notes_name notes_image notes_intro notes_type notes_price notes_offer_price subjects notes_category_id notes_subcategory_id",
       )
 
       .sort({
@@ -896,12 +904,19 @@ const getSingleUserNotes = async (req, res) => {
       enrollment_status: 1,
     });
 
+    const hasAccess = Number(notes.notes_type) !== 2 || !!enrollment;
+    const data = notes.toObject();
+    data.file_url = hasAccess ? publicFileUrl(req, data.notes_pdf) : null;
+    delete data.notes_pdf;
+
     return res.status(200).json({
       status: true,
 
       is_enrolled: enrollment ? true : false,
 
-      data: notes,
+      has_access: hasAccess,
+
+      data,
     });
   } catch (error) {
     return res.status(500).json({
@@ -940,6 +955,10 @@ const enrollNotes = async (req, res) => {
 
         message: "Notes not found",
       });
+    }
+
+    if (Number(notes.notes_type) === 2) {
+      return res.status(402).json({ status: false, message: "This is a paid study material - please purchase it to get access" });
     }
 
     // =========================

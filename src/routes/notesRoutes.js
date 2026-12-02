@@ -18,6 +18,8 @@ const {
   getMyEnrolledNotes,
 } = require("../controllers/notesController");
 
+const { createNotesOrder, verifyNotesPayment } = require("../controllers/notesCheckoutController");
+
 const { authMiddleware } = require("../middlewares/authMiddleware");
 
 const { adminMiddleware } = require("../middlewares/adminMiddleware");
@@ -54,6 +56,10 @@ router.get("/user/all", authMiddleware,userMiddleware, getAllUserNotes);
 router.get("/user/:id", authMiddleware,userMiddleware, getSingleUserNotes);
 
 router.post("/enroll/:notes_id", authMiddleware,userMiddleware, enrollNotes);
+
+router.post("/checkout/order", authMiddleware, userMiddleware, createNotesOrder);
+
+router.post("/checkout/verify", authMiddleware, userMiddleware, verifyNotesPayment);
 
 router.get("/user/my/enrollments", authMiddleware,userMiddleware, getMyEnrolledNotes);
 
