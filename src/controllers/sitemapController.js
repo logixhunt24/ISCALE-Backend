@@ -10,7 +10,7 @@ const SITE_URL = (process.env.SITE_URL || "https://www.theiscale.com").replace(/
 // checkout, tests) or that is a one-off flow is deliberately left out.
 const STATIC_PAGES = [
   { path: "/", changefreq: "daily", priority: "1.0" },
-  { path: "/explore-courses", changefreq: "daily", priority: "0.9" },
+  { path: "/all-courses", changefreq: "daily", priority: "0.9" },
   { path: "/cohort-courses", changefreq: "weekly", priority: "0.8" },
   { path: "/events", changefreq: "daily", priority: "0.8" },
   { path: "/job-updates", changefreq: "daily", priority: "0.8" },
