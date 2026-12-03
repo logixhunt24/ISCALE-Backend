@@ -27,16 +27,20 @@ const nextInvoiceNo = async () => {
   return `INV-${year}-${String(counter.seq).padStart(5, "0")}`;
 };
 
+// "A | B" or "A || B" in a setting means several values: show them as "A, B"
+const joinParts = (v) => String(v || "").split(/\s*\|+\s*/).map((p) => p.trim()).filter(Boolean).join(", ");
+
+// From the Application Setting page (Application Name, Email, Mobile, Address)
 const getSettings = async () => {
   const rows = await ApplicationSetting.find({
-    m_app_key: { $in: ["app_name", "app_email", "app_mobile", "app_address"] },
+    m_app_key: { $in: ["Application Name", "Email", "Mobile", "Address"] },
   }).lean();
   const map = Object.fromEntries(rows.map((r) => [r.m_app_key, r.m_app_value]));
   return {
-    name: map.app_name || "The iScale",
-    email: map.app_email || "",
-    phone: map.app_mobile || "",
-    address: map.app_address || "",
+    name: map["Application Name"] || "The iScale",
+    email: joinParts(map.Email),
+    phone: joinParts(map.Mobile),
+    address: joinParts(map.Address),
   };
 };
 

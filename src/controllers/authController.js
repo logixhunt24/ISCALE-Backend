@@ -448,15 +448,25 @@ exports.checkMobile = async (req, res) => {
     // ==========================
     // NEW USER
     // ==========================
-    if (!user) {
+    // A number that only got as far as the OTP step (a placeholder record with
+    // no name) is still a new user: it must go through the profile page, never
+    // be offered "Create password" / login.
+    if (!user || !user.c_first_name) {
       const otp = Math.floor(100000 + Math.random() * 900000).toString();
 
-      const tempUser = await Candidate.create({
-        c_contact: Number(mobile),
-        c_user_otp: otp,
-        c_otp_expiry: new Date(Date.now() + 5 * 60 * 1000),
-        c_register_date: new Date(),
-      });
+      if (user) {
+        if (denyIfDeactivated(user, res)) return;
+        user.c_user_otp = otp;
+        user.c_otp_expiry = new Date(Date.now() + 5 * 60 * 1000);
+        await user.save();
+      } else {
+        await Candidate.create({
+          c_contact: Number(mobile),
+          c_user_otp: otp,
+          c_otp_expiry: new Date(Date.now() + 5 * 60 * 1000),
+          c_register_date: new Date(),
+        });
+      }
 
       const message = `${otp} is the OTP to authenticate login credential. Do not share with anyone. - The iScale`;
 
@@ -828,6 +838,14 @@ exports.createPassword = async (req, res) => {
       return res.status(404).json({
         status: false,
         message: "User not found",
+      });
+    }
+
+    // No name = the profile was never completed; createPassword must not log them in
+    if (!user.c_first_name) {
+      return res.status(403).json({
+        status: false,
+        message: "Please complete your registration first",
       });
     }
 

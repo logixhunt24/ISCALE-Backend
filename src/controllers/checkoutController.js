@@ -1,30 +1,12 @@
 const crypto = require("crypto");
 const mongoose = require("mongoose");
-const Razorpay = require("razorpay");
+const { resolveRazorpay, getRazorpay, onlinePaymentsEnabled, PAYMENTS_OFF_MESSAGE } = require("../utils/razorpayConfig");
 
 const Course = require("../models/course");
 const Coupon = require("../models/coupon");
 const Enrollment = require("../models/course_enrollment");
 const CourseOrder = require("../models/course_order");
 const { sendPurchaseConfirmation } = require("../utils/studentMail");
-
-// Lazily constructed so missing RAZORPAY_KEY_ID/SECRET only breaks checkout,
-// not server start-up.
-let razorpayClient = null;
-const getRazorpay = () => {
-  if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) {
-    throw new Error(
-      "Razorpay is not configured - set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET",
-    );
-  }
-  if (!razorpayClient) {
-    razorpayClient = new Razorpay({
-      key_id: process.env.RAZORPAY_KEY_ID,
-      key_secret: process.env.RAZORPAY_KEY_SECRET,
-    });
-  }
-  return razorpayClient;
-};
 
 const isValidId = (id) => mongoose.Types.ObjectId.isValid(id);
 const escapeRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -313,7 +295,12 @@ const createOrder = async (req, res) => {
       return res.status(400).json({ status: false, message: "This course has no price set yet" });
     }
 
-    const order = await getRazorpay().orders.create({
+    if (!(await onlinePaymentsEnabled())) {
+      return res.status(503).json({ status: false, message: PAYMENTS_OFF_MESSAGE });
+    }
+
+    const razorpay = await getRazorpay();
+    const order = await razorpay.client.orders.create({
       amount: Math.round(summary.total * 100),
       currency: "INR",
       // Razorpay caps receipt at 40 chars.
@@ -345,7 +332,7 @@ const createOrder = async (req, res) => {
         orderId: order.id,
         amount: order.amount,
         currency: order.currency,
-        keyId: process.env.RAZORPAY_KEY_ID,
+        keyId: razorpay.keyId,
         courseTitle: course.m_course_title,
       },
     });
@@ -446,7 +433,10 @@ const verifyPayment = async (req, res) => {
         message: "razorpay_order_id, razorpay_payment_id and razorpay_signature are required",
       });
     }
-    if (!process.env.RAZORPAY_KEY_SECRET) {
+    let keySecret;
+    try {
+      ({ keySecret } = await resolveRazorpay());
+    } catch (e) {
       return res.status(500).json({ status: false, message: "Razorpay is not configured on the server" });
     }
 
@@ -459,7 +449,7 @@ const verifyPayment = async (req, res) => {
     }
 
     const expectedSignature = crypto
-      .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
+      .createHmac("sha256", keySecret)
       .update(`${razorpay_order_id}|${razorpay_payment_id}`)
       .digest("hex");
 

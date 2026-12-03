@@ -1,4 +1,6 @@
 const ApplicationSetting = require("../models/application_settings");
+const { invalidate, get: getSetting } = require("../services/appSettings");
+const sendEmail = require("../utils/sendEmail");
 const Enrollment = require("../models/course_enrollment");
 const Candidate = require("../models/candidates");
 const Course = require("../models/course");
@@ -54,6 +56,7 @@ const addSetting = async (req, res) => {
       setting_file: settingFile,
     });
 
+    invalidate();
     return res.status(201).json({
       status: true,
       message: "Setting added successfully",
@@ -131,6 +134,7 @@ const updateSetting = async (req, res) => {
     }
 
     await setting.save();
+    invalidate();
 
     return res.status(200).json({
       status: true,
@@ -161,6 +165,7 @@ const saveSettings = async (req, res) => {
       });
     }
 
+    invalidate();
     await ApplicationSetting.bulkWrite(
       entries.map(([key, value]) => ({
         updateOne: {
@@ -171,6 +176,7 @@ const saveSettings = async (req, res) => {
       })),
     );
 
+    invalidate();
     return res.status(200).json({
       status: true,
       message: "Settings saved",
@@ -425,6 +431,77 @@ const getVisualSettings = async (req, res) => {
 
 // Public. Timings (seconds) set under Application Setting > Enrollment Popup, plus a random sample of
 // real enrollments (first name only) for the website's bottom-left "X enrolled in Y" popup.
+// Public (no login): the non-secret settings the website and apps display
+const IMAGE_KEYS = {
+  appIcon: "App Icon", appLogo: "App Logo", footerLogo: "Footer Logo", mobileLogo: "Mobile Logo",
+  adminLoginImage: "Admin Login Image", homeScreenImage: "Home Screen Image", defaultImage: "Default Image",
+};
+
+const getPublicSettings = async (req, res) => {
+  try {
+    const rows = await ApplicationSetting.find({}).lean();
+    const v = Object.fromEntries(rows.map((r) => [r.m_app_key, r.m_app_value || ""]));
+    const files = Object.fromEntries(rows.map((r) => [r.m_app_key, r.setting_file || ""]));
+    const origin = `${req.headers["x-forwarded-proto"] || req.protocol}://${req.get("host")}`;
+
+    // Cloud images are full URLs. Older ones are bare file names kept on this server;
+    // send nothing if that file is gone so the site shows its own default instead of a broken image.
+    const imageUrl = (file) => {
+      if (!file) return "";
+      if (file.startsWith("http")) return file;
+      return fs.existsSync(`src/uploads/settings/${file}`) ? `${origin}/uploads/settings/${file}` : "";
+    };
+
+    return res.json({
+      status: true,
+      data: {
+        general: { name: v["Application Name"], email: v["Email"], mobile: v["Mobile"], alternateMobile: v["Alternate Mobile"], address: v["Address"] },
+        social: {
+          facebook: v["Facebook Url"], instagram: v["Instagram Url"], linkedin: v["Linkeding Url"], twitter: v["Twitter Url"],
+          youtube: v["Youtube Url"], whatsapp: v["Whats App"], telegram: v["Telegram"], website: v["Website Url"],
+          playstore: v["Playstore Url"], appstore: v["Appstore Url"],
+        },
+        seo: { title: v["Application Title"], keywords: v["Application Keywords"], description: v["Description"], author: v["Author"] },
+        images: Object.fromEntries(Object.entries(IMAGE_KEYS).map(([k, key]) => [k, imageUrl(files[key])])),
+      },
+    });
+  } catch (error) {
+    return res.status(500).json({ status: false, message: error.message });
+  }
+};
+
+// Admin: sends a real email using the saved SMTP settings, so they can be checked before switching over
+const testEmail = async (req, res) => {
+  try {
+    const to = String(req.body?.to || "").trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
+      return res.status(400).json({ status: false, message: "Enter a valid email address to send the test to" });
+    }
+    await sendEmail.sendTestWithSettings(to);
+    return res.json({ status: true, message: `Test email sent to ${to}. Check that inbox.` });
+  } catch (error) {
+    return res.status(400).json({ status: false, message: error.message });
+  }
+};
+
+// Admin: asks Razorpay (read-only) whether the saved keys for the selected mode are accepted
+const testRazorpay = async (req, res) => {
+  try {
+    const live = (await getSetting("Gateway Status")) !== "Test Mode";
+    const keyId = await getSetting(live ? "Razorpay Live Key" : "Razorpay Test Key");
+    const keySecret = await getSetting(live ? "Razorpay Live Secret" : "Razorpay Test Secret");
+    if (!keyId || !keySecret) {
+      return res.status(400).json({ status: false, message: `Save the Razorpay ${live ? "Live" : "Test"} key and secret first` });
+    }
+    const Razorpay = require("razorpay");
+    await new Razorpay({ key_id: keyId, key_secret: keySecret }).orders.all({ count: 1 });
+    return res.json({ status: true, message: `Razorpay accepted the ${live ? "Live" : "Test"} keys.` });
+  } catch (error) {
+    const reason = error?.error?.description || error.message || "Razorpay rejected the keys";
+    return res.status(400).json({ status: false, message: `Razorpay said: ${reason}` });
+  }
+};
+
 const POPUP_DEFAULTS = { "Popup Enabled": "Enable", "Popup First Delay": "4", "Popup Visible Time": "5", "Popup Gap Time": "3.5" };
 
 const getEnrollmentPopup = async (req, res) => {
@@ -465,6 +542,9 @@ const getEnrollmentPopup = async (req, res) => {
 };
 
 module.exports = {
+  getPublicSettings,
+  testEmail,
+  testRazorpay,
   getEnrollmentPopup,
   saveSettings,
   addSetting,

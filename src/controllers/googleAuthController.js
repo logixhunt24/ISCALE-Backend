@@ -1,7 +1,6 @@
 const { OAuth2Client } = require("google-auth-library");
 const Candidate = require("../models/candidates");
 const { issueUserToken } = require("../utils/token");
-const { denyIfDeactivated } = require("../utils/accountStatus");
 const generateCandidateIdno = require("../utils/generateCandidateIdno");
 
 const oauth2Client = new OAuth2Client(
@@ -105,7 +104,10 @@ exports.googleCallback = async (req, res) => {
       });
     }
 
-    if (denyIfDeactivated(user, res)) return;
+    // This is a browser redirect, so send the student back to the site (which shows the support popup)
+    if (user.c_deactivated) {
+      return res.redirect(`${FRONTEND_URL}/auth/callback?status=failed&code=ACCOUNT_DEACTIVATED`);
+    }
 
     const token = await issueUserToken(user, req, { forceWeb: true });
 

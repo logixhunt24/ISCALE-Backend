@@ -3,31 +3,12 @@
 // verification live here; the admin's manual grant/revoke toggle lives in
 // appUserController.toggleLifetimeAccess instead (support/comps/refunds).
 const crypto = require("crypto");
-const Razorpay = require("razorpay");
+const { resolveRazorpay, getRazorpay, onlinePaymentsEnabled, PAYMENTS_OFF_MESSAGE } = require("../utils/razorpayConfig");
 const Candidate = require("../models/candidates");
 
 // ₹999 - keep in sync with what the app displays on the paywall.
 const LIFETIME_ACCESS_AMOUNT_PAISE = 99900;
 const CURRENCY = "INR";
-
-// Lazily constructed so a missing RAZORPAY_KEY_ID/SECRET only breaks the
-// payment endpoints when they're actually called, not the whole server at
-// startup (this module gets require()'d as part of the route tree).
-let razorpayClient = null;
-const getRazorpay = () => {
-  if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) {
-    throw new Error(
-      "Razorpay is not configured - set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET",
-    );
-  }
-  if (!razorpayClient) {
-    razorpayClient = new Razorpay({
-      key_id: process.env.RAZORPAY_KEY_ID,
-      key_secret: process.env.RAZORPAY_KEY_SECRET,
-    });
-  }
-  return razorpayClient;
-};
 
 exports.getStatus = async (req, res) => {
   try {
@@ -79,7 +60,12 @@ exports.createOrder = async (req, res) => {
       });
     }
 
-    const order = await getRazorpay().orders.create({
+    if (!(await onlinePaymentsEnabled())) {
+      return res.status(503).json({ status: false, message: PAYMENTS_OFF_MESSAGE });
+    }
+
+    const razorpay = await getRazorpay();
+    const order = await razorpay.client.orders.create({
       amount: LIFETIME_ACCESS_AMOUNT_PAISE,
       currency: CURRENCY,
       // Razorpay caps receipt at 40 chars.
@@ -96,7 +82,7 @@ exports.createOrder = async (req, res) => {
         orderId: order.id,
         amount: order.amount,
         currency: order.currency,
-        keyId: process.env.RAZORPAY_KEY_ID,
+        keyId: razorpay.keyId,
       },
     });
   } catch (error) {
@@ -124,7 +110,10 @@ exports.verifyPayment = async (req, res) => {
       });
     }
 
-    if (!process.env.RAZORPAY_KEY_SECRET) {
+    let keySecret;
+    try {
+      ({ keySecret } = await resolveRazorpay());
+    } catch (e) {
       return res.status(500).json({
         status: false,
         message: "Razorpay is not configured on the server",
@@ -132,7 +121,7 @@ exports.verifyPayment = async (req, res) => {
     }
 
     const expectedSignature = crypto
-      .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
+      .createHmac("sha256", keySecret)
       .update(`${razorpay_order_id}|${razorpay_payment_id}`)
       .digest("hex");
 

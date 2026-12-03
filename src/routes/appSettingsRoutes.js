@@ -5,6 +5,8 @@ const router = express.Router();
 const {
   addSetting,
   saveSettings,
+  testEmail,
+  testRazorpay,
   updateSetting,
   getAllSettings,
   getGeneralSettings,
@@ -25,6 +27,8 @@ const { adminMiddleware } = require("../middlewares/adminMiddleware");
 router.post("/add", authMiddleware, adminMiddleware, settingUpload, addSetting);
 
 router.put("/bulk", authMiddleware, adminMiddleware, saveSettings);
+router.post("/test-email", authMiddleware, adminMiddleware, testEmail);
+router.post("/test-razorpay", authMiddleware, adminMiddleware, testRazorpay);
 
 router.put(
   "/update/:id",

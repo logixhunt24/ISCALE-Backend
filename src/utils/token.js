@@ -1,5 +1,5 @@
 const jwt = require("jsonwebtoken");
-const { isWebClient, startWebSession } = require("./webSession");
+const { platformOf, startSession } = require("./webSession");
 
 // ===============================
 // GENERATE JWT TOKEN
@@ -30,13 +30,12 @@ const generateTokenUser = (user) => {
   );
 };
 
-// Use this at login. Website logins (X-Client-Platform: web, or forceWeb for the
-// browser-redirect Google flow) become the student's single active session; any
-// other client (the mobile apps) gets a plain token exactly as before.
+// Use this at login. Every student login gets a session id for its platform (website or
+// mobile app; forceWeb for the browser-redirect Google flow). Only the newest login on each
+// platform stays valid, so one website and one app can be signed in at a time.
 const issueUserToken = async (user, req, { forceWeb = false } = {}) => {
-  if (!forceWeb && !isWebClient(req)) return generateTokenUser(user);
-
-  const sid = await startWebSession(user._id, req);
+  const plat = platformOf(req, forceWeb);
+  const sid = await startSession(user._id, plat, req);
   return jwt.sign(
     {
       id: user._id,
@@ -44,6 +43,7 @@ const issueUserToken = async (user, req, { forceWeb = false } = {}) => {
       contact: user.c_contact,
       role: 2,
       sid,
+      plat,
     },
     process.env.JWT_SECRET,
     { expiresIn: "60d" }

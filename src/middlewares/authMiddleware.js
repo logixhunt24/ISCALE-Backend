@@ -1,5 +1,5 @@
 const jwt = require("jsonwebtoken");
-const { isCurrentWebSession } = require("../utils/webSession");
+const { isCurrentSession } = require("../utils/webSession");
 const { isUserDeactivated, DEACTIVATED_MESSAGE } = require("../utils/accountStatus");
 
 exports.authMiddleware = async (req, res, next) => {
@@ -27,9 +27,9 @@ exports.authMiddleware = async (req, res, next) => {
     // 3. Verify token
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
-    // 4. Website tokens carry a session id; only the newest login is valid
+    // 4. Student tokens carry a session id per platform (web / app); only the newest login on each is valid
     if (decoded.sid && decoded.role === 2) {
-      const current = await isCurrentWebSession(decoded.id, decoded.sid);
+      const current = await isCurrentSession(decoded.id, decoded.plat || "web", decoded.sid);
       if (!current) {
         return res.status(401).send({
           status: false,
