@@ -186,6 +186,15 @@ const listSubjectsByCourse = async (req, res, publicOnly) => {
       .select("_id ml_title ml_subject")
       .sort({ ml_seq: 1 });
 
+    // Topic count per subject: the admin list counts every topic (active or not); the website only active ones
+    const countFilter = { ml_subject: { $in: subjectIds } };
+    if (publicOnly) countFilter.ml_status = 1;
+    const topicCounts = {};
+    (await Lecture.aggregate([
+      { $match: countFilter },
+      { $group: { _id: "$ml_subject", n: { $sum: 1 } } },
+    ])).forEach((r) => { topicCounts[String(r._id)] = r.n; });
+
     // Group lectures by subject
     const lectureMap = {};
 
@@ -217,6 +226,8 @@ const listSubjectsByCourse = async (req, res, publicOnly) => {
       updated_at: subject.updated_at,
 
       m_subject_module: subject.m_subject_module || null,
+
+      total_topics: topicCounts[subject._id.toString()] || 0,
 
       lectures: lectureMap[subject._id.toString()] || [],
     }));

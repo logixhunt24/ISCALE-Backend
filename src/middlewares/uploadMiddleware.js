@@ -581,17 +581,19 @@ const fileFilter = (req, file, cb) => {
   }
 };
 
-// Course PDFs (the website's "Syllabus" download) are kept on this server's disk
-// instead of Cloudinary: the free Cloudinary plan rejects any file over 10 MB.
+// Course PDFs (the website's "Syllabus" download) and event PDFs are kept on this
+// server's disk instead of Cloudinary: the free Cloudinary plan rejects any file over 10 MB.
 // They are served from /uploads; see extractUploadedFile / deleteFile in
 // services/storageService.js for how the saved path and cleanup work.
-const LOCAL_FIELDS = new Set(["m_course_pdf"]);
-const LOCAL_DIR = path.join(__dirname, "..", "uploads", "course-pdfs");
+const LOCAL_FIELDS = new Set(["m_course_pdf", "m_event_file"]);
+const LOCAL_FOLDERS = { m_course_pdf: "course-pdfs", m_event_file: "event-files" };
+const localDir = (fieldname) => path.join(__dirname, "..", "uploads", LOCAL_FOLDERS[fieldname]);
 
 const localDisk = multer.diskStorage({
   destination: (req, file, cb) => {
-    fs.mkdirSync(LOCAL_DIR, { recursive: true });
-    cb(null, LOCAL_DIR);
+    const dir = localDir(file.fieldname);
+    fs.mkdirSync(dir, { recursive: true });
+    cb(null, dir);
   },
   filename: (req, file, cb) => {
     const baseName = path

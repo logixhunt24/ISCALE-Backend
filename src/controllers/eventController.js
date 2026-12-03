@@ -1,5 +1,6 @@
 const Event = require("../models/event");
 const EventCategory = require("../models/event_category");
+const EventEnrollment = require("../models/event_enrollment");
 const slugify = require("slugify");
 const { toPublicUrl } = require("../utils/imageUrl");
 const fs = require("fs");
@@ -122,7 +123,16 @@ const getAllEvents = async (req, res) => {
       .populate("m_event_category", "m_ec_title")
       .sort({ _id: -1 })
       .skip((page - 1) * limit)
-      .limit(limit);
+      .limit(limit)
+      .lean();
+
+    // Students actually enrolled in each event (cancelled enrollments are not counted)
+    const counts = await EventEnrollment.aggregate([
+      { $match: { event_id: { $in: data.map((e) => e._id) }, status: { $ne: "cancelled" } } },
+      { $group: { _id: "$event_id", n: { $sum: 1 } } },
+    ]);
+    const enrolled = Object.fromEntries(counts.map((c) => [String(c._id), c.n]));
+    data.forEach((e) => { e.enrolled_count = enrolled[String(e._id)] || 0; });
 
     //  RESPONSE
     res.json({
@@ -141,6 +151,26 @@ const getAllEvents = async (req, res) => {
       status: false,
       message: err.message,
     });
+  }
+};
+
+// ONE EVENT (admin edit page): the stored document, so every field can be shown
+const getEventById = async (req, res) => {
+  try {
+    const event = await Event.findById(req.params.id).lean();
+    if (!event) {
+      return res.status(404).json({ status: false, message: "Event not found" });
+    }
+    res.json({
+      status: true,
+      data: {
+        ...event,
+        m_event_banner: toPublicUrl(event.m_event_banner),
+        m_event_file: toPublicUrl(event.m_event_file),
+      },
+    });
+  } catch (err) {
+    res.status(500).json({ status: false, message: err.message });
   }
 };
 
@@ -541,6 +571,7 @@ const appGetEventDetails = async (req, res) => {
 
 module.exports = {
   addEvent,
+  getEventById,
   getAllEvents,
   updateEvent,
   deleteEvent,

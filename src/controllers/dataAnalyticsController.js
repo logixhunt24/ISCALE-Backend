@@ -303,8 +303,13 @@ const getAllLeadData = async (req, res) => {
     // LEAD FILTER
     // ======================
 
+    // Submissions of a lead form that has since been deleted are not listed
+    // (the records themselves are kept); a chosen form must still exist too.
+    const existingFormIds = (await LeadGenerate.find().distinct("_id")).map(String);
     if (lead_id) {
-      filter.data_lead_id = lead_id;
+      filter.data_lead_id = existingFormIds.includes(String(lead_id)) ? lead_id : { $in: [] };
+    } else {
+      filter.data_lead_id = { $in: existingFormIds };
     }
 
     // ======================

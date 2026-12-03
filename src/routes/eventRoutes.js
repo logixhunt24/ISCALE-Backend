@@ -7,6 +7,7 @@ const { authMiddleware } = require("../middlewares/authMiddleware");
 const {
   addEvent,
   getAllEvents,
+  getEventById,
   updateEvent,
   deleteEvent,
   getAllEventsDropdown,
@@ -19,6 +20,8 @@ const { getPublicEvents, getPublicEventBySlug } = require("../controllers/public
 router.post("/add-event",authMiddleware,adminMiddleware, eventUpload, addEvent);
 
 router.get("/get-events",authMiddleware,adminMiddleware, getAllEvents);
+
+router.get("/get-event/:id",authMiddleware,adminMiddleware, getEventById);
 
 router.put("/update-event/:id",authMiddleware,adminMiddleware, eventUpload, updateEvent);
 
