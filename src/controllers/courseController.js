@@ -665,7 +665,11 @@ const getAllCourses = async (req, res) => {
 
     // The website's list (no login) hides courses that are Inactive (or web-inactive) or whose category is Inactive;
     // the admin list (login required) still shows everything.
-    if (!req.user) {
+    // ?ids=a,b (home page "Most Popular", admin-picked) returns exactly those courses, whatever their status.
+    const pickedIds = String(req.query.ids || "").split(",").filter((id) => mongoose.Types.ObjectId.isValid(id));
+    if (!req.user && pickedIds.length) {
+      filter._id = { $in: pickedIds };
+    } else if (!req.user) {
       filter.m_course_status = { $ne: 0 };
       filter.m_course_status_web = { $ne: 0 };
       const inactiveCategories = await Category.find({ m_category_status: { $ne: 1 } }).distinct("_id");
