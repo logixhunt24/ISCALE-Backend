@@ -663,6 +663,15 @@ const getAllCourses = async (req, res) => {
       filter.m_course_status = Number(status);
     }
 
+    // The website's list (no login) hides courses whose category the admin has set Inactive;
+    // the admin list (login required) still shows everything.
+    if (!req.user) {
+      const inactiveCategories = await Category.find({ m_category_status: { $ne: 1 } }).distinct("_id");
+      if (inactiveCategories.length) {
+        filter.$and = [...(filter.$and || []), { m_course_category: { $nin: inactiveCategories } }];
+      }
+    }
+
     // TOTAL COUNT
     const total = await Course.countDocuments(filter);
 
