@@ -502,7 +502,7 @@ const testRazorpay = async (req, res) => {
   }
 };
 
-const POPUP_DEFAULTS = { "Popup Enabled": "Enable", "Popup First Delay": "4", "Popup Visible Time": "5", "Popup Gap Time": "3.5" };
+const POPUP_DEFAULTS = { "Popup Enabled": "Enable", "Popup First Delay": "4", "Popup Visible Time": "5", "Popup Gap Time": "3.5", "Popup Student Source": "Enrolled students", "Popup Students": "" };
 
 const getEnrollmentPopup = async (req, res) => {
   try {
@@ -510,21 +510,44 @@ const getEnrollmentPopup = async (req, res) => {
     const cfg = { ...POPUP_DEFAULTS, ...Object.fromEntries(rows.filter((r) => r.m_app_value).map((r) => [r.m_app_key, r.m_app_value])) };
     const sec = (key) => Math.max(1, Number(cfg[key]) || Number(POPUP_DEFAULTS[key]));
 
-    const enrollments = await Enrollment.aggregate([{ $match: { status: 1 } }, { $sample: { size: 25 } }]);
-    const [students, courses] = await Promise.all([
-      Candidate.find({ _id: { $in: enrollments.map((e) => e.user_id) } }).select("c_first_name c_current_city_name").lean(),
-      Course.find({ _id: { $in: enrollments.map((e) => e.course_id) } }).select("m_course_title").lean(),
-    ]);
-    const studentMap = new Map(students.map((s) => [String(s._id), s]));
-    const courseMap = new Map(courses.map((c) => [String(c._id), c.m_course_title]));
+    const source = cfg["Popup Student Source"];
+    let items = [];
 
-    const items = enrollments
-      .map((e) => ({
-        name: String(studentMap.get(String(e.user_id))?.c_first_name || "").trim(),
-        city: String(studentMap.get(String(e.user_id))?.c_current_city_name || "").trim(),
-        course: courseMap.get(String(e.course_id)),
-      }))
-      .filter((i) => i.name && i.course);
+    if (source !== "My list only") {
+      const enrollments = await Enrollment.aggregate([{ $match: { status: 1 } }, { $sample: { size: 25 } }]);
+      const [students, courses] = await Promise.all([
+        Candidate.find({ _id: { $in: enrollments.map((e) => e.user_id) } }).select("c_first_name c_current_city_name").lean(),
+        Course.find({ _id: { $in: enrollments.map((e) => e.course_id) } }).select("m_course_title").lean(),
+      ]);
+      const studentMap = new Map(students.map((s) => [String(s._id), s]));
+      const courseMap = new Map(courses.map((c) => [String(c._id), c.m_course_title]));
+
+      items = enrollments
+        .map((e) => ({
+          name: String(studentMap.get(String(e.user_id))?.c_first_name || "").trim(),
+          city: String(studentMap.get(String(e.user_id))?.c_current_city_name || "").trim(),
+          course: courseMap.get(String(e.course_id)),
+        }))
+        .filter((i) => i.name && i.course);
+    }
+
+    if (source !== "Enrolled students") {
+      let mine = [];
+      try { mine = JSON.parse(cfg["Popup Students"] || "[]"); } catch { /* bad JSON: ignore the list */ }
+      const clean = (Array.isArray(mine) ? mine : [])
+        .map((m) => ({ name: String(m?.name || "").trim(), city: String(m?.city || "").trim(), course: String(m?.course || "").trim() }))
+        .filter((m) => m.name);
+      // A name without a course gets a random live course title so the popup still reads naturally.
+      let titles = [];
+      if (clean.some((m) => !m.course)) {
+        titles = (await Course.find({ m_course_status: 1 }).select("m_course_title").lean()).map((c) => c.m_course_title).filter(Boolean);
+      }
+      items = items.concat(
+        clean
+          .map((m) => ({ ...m, course: m.course || titles[Math.floor(Math.random() * titles.length)] }))
+          .filter((m) => m.course)
+      );
+    }
 
     return res.json({
       status: true,
@@ -541,7 +564,37 @@ const getEnrollmentPopup = async (req, res) => {
   }
 };
 
+// Admin picker: distinct actively-enrolled students with their latest course.
+const listEnrolledStudents = async (req, res) => {
+  try {
+    const q = String(req.query.search || "").trim();
+    const latest = await Enrollment.aggregate([
+      { $match: { status: 1 } },
+      { $sort: { createdAt: -1 } },
+      { $group: { _id: "$user_id", course_id: { $first: "$course_id" } } },
+    ]);
+    const filter = { _id: { $in: latest.map((l) => l._id) } };
+    if (q) filter.c_first_name = { $regex: q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" };
+    const students = await Candidate.find(filter).select("c_first_name c_last_name c_current_city_name").sort({ c_first_name: 1 }).limit(100).lean();
+    const courseOf = new Map(latest.map((l) => [String(l._id), l.course_id]));
+    const courses = await Course.find({ _id: { $in: students.map((st) => courseOf.get(String(st._id))) } }).select("m_course_title").lean();
+    const titleOf = new Map(courses.map((c) => [String(c._id), c.m_course_title]));
+    const data = students
+      .map((st) => ({
+        id: String(st._id),
+        name: [st.c_first_name, st.c_last_name].filter(Boolean).join(" ").trim(),
+        city: String(st.c_current_city_name || "").trim(),
+        course: titleOf.get(String(courseOf.get(String(st._id)))) || "",
+      }))
+      .filter((d) => d.name);
+    return res.json({ status: true, data });
+  } catch (error) {
+    return res.status(500).json({ status: false, message: error.message });
+  }
+};
+
 module.exports = {
+  listEnrolledStudents,
   getPublicSettings,
   testEmail,
   testRazorpay,

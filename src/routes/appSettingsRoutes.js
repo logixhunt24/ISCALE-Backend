@@ -38,6 +38,8 @@ router.put(
   updateSetting,
 );
 
+router.get("/enrolled-students", authMiddleware, adminMiddleware, require("../controllers/appSettingsController").listEnrolledStudents);
+
 router.get("/", authMiddleware, adminMiddleware, getAllSettings);
 
 router.get("/general", authMiddleware, adminMiddleware, getGeneralSettings);

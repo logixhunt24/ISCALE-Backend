@@ -1,6 +1,7 @@
 const mongoose = require("mongoose");
 const fs = require("fs");
 const Offer = require("../models/offers");
+const { toPublicUrl } = require("../utils/imageUrl");
 
 
 
@@ -442,7 +443,28 @@ const toggleOfferStatus = async (req, res) => {
   }
 };
 
+// Public: active offers whose start date has arrived, for the website popup.
+const getPublicOffers = async (req, res) => {
+  try {
+    const docs = await Offer.find({
+      m_offer_status: 1,
+      $or: [{ m_offer_started: null }, { m_offer_started: { $lte: new Date() } }],
+    }).sort({ m_offer_priority: 1, createdAt: -1 });
+    const data = docs.map((o) => ({
+      id: String(o._id),
+      title: o.m_offer_title,
+      image: toPublicUrl(o.m_offer_image),
+      description: o.m_offer_des || "",
+      url: o.m_offer_url || "",
+    }));
+    return res.json({ success: true, data });
+  } catch (err) {
+    return res.status(500).json({ success: false, message: err.message });
+  }
+};
+
 module.exports = {
+  getPublicOffers,
   addOffer,
   getAllOffers,
   getSingleOffer,
