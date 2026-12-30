@@ -1348,6 +1348,7 @@ const getAllJobApplications = async (req, res) => {
       limit = 10,
       search = "",
       job_id,
+      job_title,
       company_name,
       from_date,
       to_date,
@@ -1357,64 +1358,50 @@ const getAllJobApplications = async (req, res) => {
     limit = parseInt(limit) || 10;
     const skip = (page - 1) * limit;
 
-    let filter = {};
+    const escapeRegex = (v) => String(v).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const filter = {};
+    const and = [];
 
-    // JOB FILTER
+    // JOB filters narrow the same set of jobs, so they are combined (not overwritten)
     if (job_id) {
-      filter.job_id = job_id;
+      if (!mongoose.Types.ObjectId.isValid(job_id)) {
+        return res.status(200).json({ status: true, current_page: page, total_pages: 0, total_records: 0, data: [] });
+      }
+      and.push({ job_id });
+    }
+    if (job_title && job_title.trim()) {
+      const ids = await Job.find({ job_title: new RegExp(escapeRegex(job_title), "i") }).distinct("_id");
+      and.push({ job_id: { $in: ids } });
+    }
+    if (company_name && company_name.trim()) {
+      const ids = await Job.find({ company_name: new RegExp(escapeRegex(company_name), "i") }).distinct("_id");
+      and.push({ job_id: { $in: ids } });
     }
 
-    // DATE FILTER
+    // DATE filter: whole days in Indian time
     if (from_date || to_date) {
       filter.applied_at = {};
-
-      if (from_date) {
-        filter.applied_at.$gte = new Date(from_date);
-      }
-
-      if (to_date) {
-        const endDate = new Date(to_date);
-        endDate.setHours(23, 59, 59, 999);
-        filter.applied_at.$lte = endDate;
-      }
+      if (from_date) filter.applied_at.$gte = new Date(`${from_date}T00:00:00+05:30`);
+      if (to_date) filter.applied_at.$lte = new Date(`${to_date}T23:59:59.999+05:30`);
     }
 
-    // DB SEARCH
-    if (search) {
-      const regex = new RegExp(search, "i");
-
+    // SEARCH: every word must match the candidate's name, email or mobile
+    // (so "first last" works), or the whole text must match the job title / company.
+    if (search && search.trim()) {
+      const words = search.trim().split(/\s+/).map((w) => new RegExp(escapeRegex(w), "i"));
       const candidateIds = await Candidate.find({
-        $or: [
-          { c_first_name: regex },
-          { c_last_name: regex },
-          { c_email: regex },
-          // { c_contact: regex },
-        ],
+        $and: words.map((rx) => ({
+          $or: [{ c_first_name: rx }, { c_last_name: rx }, { c_email: rx }, { c_contact: rx }],
+        })),
       }).distinct("_id");
 
-      const jobIds = await Job.find({
-        $or: [{ job_title: regex }, { company_name: regex }],
-      }).distinct("_id");
+      const whole = new RegExp(escapeRegex(search), "i");
+      const jobIds = await Job.find({ $or: [{ job_title: whole }, { company_name: whole }] }).distinct("_id");
 
-      filter.$or = [
-        { user_id: { $in: candidateIds } },
-        { job_id: { $in: jobIds } },
-      ];
+      and.push({ $or: [{ user_id: { $in: candidateIds } }, { job_id: { $in: jobIds } }] });
     }
 
-    // COMPANY FILTER
-    if (company_name) {
-      const companyJobIds = await Job.find({
-        company_name: {
-          $regex: company_name,
-          $options: "i",
-        },
-      }).distinct("_id");
-
-      filter.job_id = {
-        $in: companyJobIds,
-      };
-    }
+    if (and.length) filter.$and = and;
 
     // Leave out applications whose candidate or job has since been deleted:
     // they would only show up as blank rows.

@@ -287,8 +287,9 @@ const updateJob = async (req, res) => {
       job.recruiter_expire_date = req.body.recruiter_expire_date;
     }
 
-    if (req.body.last_date_to_apply) {
-      job.last_date_to_apply = req.body.last_date_to_apply;
+    // present-but-empty clears the date
+    if ("last_date_to_apply" in req.body) {
+      job.last_date_to_apply = req.body.last_date_to_apply || null;
     }
 
     // locations
