@@ -242,6 +242,9 @@ const courseSchema = new mongoose.Schema(
     // Whether this course shows up in the LMS course list (the iScale
     // mobile app) that admins pick from when assigning courses to a
     // student - separate from the web/app visibility flags above.
+    // Curated reviews (Admin > More > Reviews) this course shows on its page
+    m_course_featured_reviews: [{ type: mongoose.Schema.Types.ObjectId, ref: "featured_review" }],
+
     m_course_lms_status: {
       type: Number,
       enum: [0, 1],

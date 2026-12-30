@@ -735,6 +735,7 @@ const getAllCourses = async (req, res) => {
         slug: course.m_course_slug,
         popular: course.m_course_popular === 1,
         badge_text: course.m_course_badge_text || "",
+        featured_review_ids: (course.m_course_featured_reviews || []).map(String),
 
         // Extra Fields
         views: course.m_course_view,
@@ -2280,6 +2281,8 @@ const getCourseById = async (req, res) => {
       video_id: course.m_course_video_id,
 
       description: course.m_course_description,
+      featured_review_ids: (course.m_course_featured_reviews || []).map(String),
+      featured_reviews: await require("./featuredReviewController").forCourse(course.m_course_featured_reviews),
 
       course_type: course.m_course_type === 1 ? 1 : 2,
       price: course.m_course_price,
