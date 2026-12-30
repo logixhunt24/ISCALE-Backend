@@ -112,20 +112,29 @@ const getAllJobs = async (req, res) => {
         },
       };
     }
-    // SALARY FILTER
-    // A job matches when its salary range overlaps the requested one.
-    if (minSalary) filter["salary.max"] = { $gte: Number(minSalary) };
-    if (maxSalary) filter["salary.min"] = { $lte: Number(maxSalary) };
-
-    // EXPERIENCE FILTER (years): experience is free text ("0", "2", "1-3",
-    // "3+"), so it is matched in JS below - a job is shown when its minimum
-    // required experience is at or under what the visitor entered. Jobs
-    // with non-numeric text are left out when this filter is used.
-    const wantedExp = exp !== undefined && exp !== "" ? Number(exp) : null;
-    const minRequiredExp = (text) => {
-      const m = String(text ?? "").trim().match(/^(\d+(?:\.\d+)?)/);
-      return m ? Number(m[1]) : null;
+    // SALARY + EXPERIENCE FILTERS are matched in JS below: salaries are stored per month or per
+    // year (and sometimes in lakhs), and experience is free text, so neither works as a plain query.
+    // shortcut: a salary under 1000 is read as lakhs per year; fine until real monthly pay under 1000 exists.
+    const toYearly = (n, type) => {
+      let v = Number(n) || 0;
+      if (v > 0 && v < 1000) v *= 100000;
+      return /^(PM|per_month)$/i.test(type || "") ? v * 12 : v;
     };
+    // Years a job asks for as [from, to]: "Freshers" 0-0, "Upto 5 ..." 0-5, "1-3", "3+", "2".
+    const expRange = (text) => {
+      const t = String(text ?? "").trim().toLowerCase();
+      if (!t) return null;
+      if (/fresher/.test(t)) return [0, 0];
+      const nums = (t.match(/\d+(?:\.\d+)?/g) || []).map(Number);
+      if (!nums.length) return null;
+      if (/^up\s*to/.test(t)) return [0, nums[0]];
+      if (/\+|more|above/.test(t)) return [nums[0], Infinity];
+      return [nums[0], nums.length > 1 ? nums[1] : nums[0]];
+    };
+    const wantedExp = exp !== undefined && exp !== "" ? Number(exp) : null;
+    const wantedMin = minSalary ? Number(minSalary) : null;
+    const wantedMax = maxSalary ? Number(maxSalary) : null;
+    const needsJsFilter = [wantedExp, wantedMin, wantedMax].some((v) => v !== null && !Number.isNaN(v));
 
     // DATE FILTER
     if (fromDate || toDate) {
@@ -161,10 +170,18 @@ const getAllJobs = async (req, res) => {
 
     let total;
     let data;
-    if (wantedExp !== null && !Number.isNaN(wantedExp)) {
+    if (needsJsFilter) {
       const all = (await query).filter((j) => {
-        const need = minRequiredExp(j.experience);
-        return need !== null && need <= wantedExp;
+        if (wantedExp !== null && !Number.isNaN(wantedExp)) {
+          const r = expRange(j.experience);
+          if (!r || wantedExp < r[0] || wantedExp > r[1]) return false;
+        }
+        // The job's yearly pay range must overlap the requested one.
+        const lo = toYearly(j.salary?.min, j.salary_type);
+        const hi = toYearly(j.salary?.max, j.salary_type) || lo;
+        if (wantedMin !== null && hi < wantedMin) return false;
+        if (wantedMax !== null && lo > wantedMax) return false;
+        return true;
       });
       total = all.length;
       data = all.slice((page - 1) * limit, page * limit);
