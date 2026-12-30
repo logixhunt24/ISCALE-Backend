@@ -2,15 +2,21 @@ const mongoose = require("mongoose");
 const FeaturedReview = require("../models/featured_review");
 const Course = require("../models/course");
 
+const YOUTUBE = /^https?:\/\/(?:www\.|m\.)?(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/)|youtu\.be\/)[\w-]{11}(?![\w-])/;
+
 const pick = (b, req) => ({
   ...(req?.files?.m_ss_image?.[0]?.path ? { image: req.files.m_ss_image[0].path } : {}),
   name: String(b.name || "").trim(),
   designation: String(b.designation || "").trim(),
+  youtube_url: String(b.youtube_url || "").trim(),
   text: String(b.text || "").trim(),
   rating: Math.min(5, Math.max(1, Number(b.rating) || 5)),
 });
 
-const validate = (d) => (!d.name || !d.text ? "Name and review text are required" : null);
+const validate = (d) =>
+  !d.name || !d.text ? "Name and review text are required"
+    : d.youtube_url && !YOUTUBE.test(d.youtube_url) ? "Enter a valid YouTube link, or leave it empty"
+    : null;
 
 const list = async (req, res) => {
   try {
@@ -90,7 +96,7 @@ const forCourse = async (ids) => {
   return ids
     .map((id) => byId.get(String(id)))
     .filter(Boolean)
-    .map((r) => ({ id: String(r._id), name: r.name, designation: r.designation, rating: r.rating, text: r.text, image: r.image || null }));
+    .map((r) => ({ id: String(r._id), name: r.name, designation: r.designation, rating: r.rating, text: r.text, image: r.image || null, video: r.youtube_url || "" }));
 };
 
 module.exports = { list, create, update, toggleStatus, remove, setCourseReviews, forCourse };

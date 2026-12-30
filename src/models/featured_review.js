@@ -8,6 +8,7 @@ const featuredReviewSchema = new mongoose.Schema(
     rating: { type: Number, min: 1, max: 5, default: 5 },
     image: { type: String, default: null }, // student photo
     text: { type: String, required: true, trim: true },
+    youtube_url: { type: String, default: "", trim: true }, // optional success-story video
     status: { type: Number, enum: [0, 1], default: 1 }, // 1 = shown on the website
   },
   { timestamps: true, versionKey: false },
